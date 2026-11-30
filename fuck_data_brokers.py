@@ -824,6 +824,18 @@ def send_all(state, limit=20, password=None):
     return done
 
 
+# "Processed" is not "deleted", and one reply can say both: "your request has been processed and denied", "we removed you
+# from our marketing list; your deletion request was denied", "no data has been deleted". Any of these keeps a reply from
+# closing the request as "done": the rules between "done" and "refused" still go first, and then it is "refused". It has to be about your request or your data:
+# "some records are exempt" and "we cannot process requests from third parties" do not undo a deletion.
+NOT_DONE = (r'\b(?:is|was|were|(?:has|have) been|and|but) (?:denied|declined|rejected)\b'
+            r'|\b(?:unable to|cannot|can\'?t|could ?n[o\']t) (?:process|verify|honou?r|complete|fulfill?) (?:you|your|this|the (?:request|deletion|removal|opt[- ]?out))\b'
+            r'|\byour (?:[\w-]+ ){1,3}(?:has|have|was|were) not (?:been )?(?:deleted|removed|erased)\b'
+            r'|\b(?:no (?:personal )?(?:data|information|records?)|none of (?:your|the) (?:[\w-]+ ){0,2}[\w-]+|nothing) (?:about you )?(?:has been|have been|was|were) (?:deleted|removed|erased)\b')
+# What only might happen is not what happened: "if your request was denied, you may appeal". Unlike NOT_YET below, this
+# leaves "after review your request was denied" alone, because that did happen. The last part is our own letter's words.
+ONLY_IF = r'\b(?:if|unless|whether|where|any part)\b[^,.!?;]*|\bor the reason it is declined\b'
+
 # What a broker's reply usually means. Checked in this order; the first match wins.
 REPLY_RULES = [
     ('bounced', r'\b(?:undeliverable|delivery (?:status notification|has failed|failed|incomplete)|could ?n[o\']t be delivered|address (?:not found|couldn\'?t be found)|mailbox (?:unavailable|not found|is full)|user unknown|no such (?:user|recipient|address)|recipient address rejected|mailer-daemon)\b'),
@@ -890,7 +902,12 @@ def classify(text, learned=()):
     for kind, phrase in list(learned) + LEARNED:
         if kind in MEANING and phrase in flat:
             return kind
+    not_done = re.search(NOT_DONE, re.sub(ONLY_IF, ' ', flat))
     for kind, pattern in REPLY_RULES:
+        if kind == 'done' and not_done:
+            continue
+        if kind == 'refused' and not_done:
+            return kind
         if re.search(pattern, re.sub(SET_ASIDE[kind], ' ', flat) if kind in SET_ASIDE else flat):
             return kind
     return 'unclear'

@@ -701,6 +701,59 @@ class Case(unittest.TestCase):
         self.assertEqual((result['ref'], result['kind'], result['answer']), (request['ref'], 'received', None))
         self.assertEqual(request['state'], 'acknowledged')
 
+    def test_a_refusal_is_never_read_as_done(self):
+        cases = {
+            # "Processed" and "completed" are about the request. These were all read as "done", which closed the request.
+            'Your request has been processed and has been denied.': 'refused',
+            'Your request has been processed and denied.': 'refused',
+            'Your request has been processed and was denied.': 'refused',
+            'Your request has been processed. We are unable to verify your identity and your request is denied.': 'refused',
+            'We have processed your request. Unfortunately we cannot verify you, so no data was deleted.': 'refused',
+            'Thank you for contacting us. Your request has been completed. We could not verify your identity.': 'refused',
+            'Your request has been processed. After careful review your request was denied.': 'refused',
+            'We have processed your request. Your personal information has not been deleted.': 'refused',
+            # A part that was done does not hide the part that was refused.
+            'We have removed you from our marketing list. Your deletion request has been denied.': 'refused',
+            # Deleting nothing is not deleting.
+            'Thank you for contacting us. No data has been deleted.': 'refused',
+            'None of your personal information has been removed.': 'refused',
+            'Nothing has been deleted.': 'refused',
+            # The rules after "done" still say what it is, in their own order.
+            'Your request has been processed. We cannot verify your identity. Please send a copy of your passport.': 'wants_id',
+            'We processed your request. No records were found matching your information, so no data was deleted.': 'no_record',
+            # The same refusals on their own.
+            'Your request was denied.': 'refused',
+            'We have processed your request. The reason your request was denied is that we could not match you.': 'refused',
+            'We are unable to fulfill your request.': 'refused',
+            'We\'ve processed your request but couldn\'t complete the deletion.': 'refused',
+            # An acknowledgement that says what might happen is still only an acknowledgement.
+            'We have received your request. If we could not verify you, we will email you.': 'received',
+            'We have received your request. If your request was denied in the past, please contact us.': 'received',
+            # Still done: what only might happen, what is kept by law, and what is refused to other people.
+            'Your request has been completed.': 'done',
+            'We have processed your request. If we cannot verify you, we will email you.': 'done',
+            'Your request has been completed. If your request was denied, you may appeal.': 'done',
+            'Your data has been deleted. Where any part of your request is declined you may appeal.': 'done',
+            'Your request has been completed. If you need additional information, contact us.': 'done',
+            'Your information has been deleted. Some public records are exempt.': 'done',
+            'Your information has been deleted. Some records we must keep by law have not been deleted.': 'done',
+            'Your information has been deleted. We cannot process requests from third parties.': 'done',
+            'Your data has been deleted. We cannot verify the accuracy of records held by other companies.': 'done',
+            'Records we no longer need have been deleted.': 'done',
+            'No further action is needed and your data has been deleted.': 'done',
+        }
+        for text, kind in cases.items():
+            self.assertEqual(fdb.classify(text), kind, text)
+        # Our own letters never undo a deletion, even in a quote too mangled to be taken out.
+        for place in fdb.PLACES:
+            request = self.sent_request(place)
+            for letter in fdb.our_letters(self.state, request):
+                self.assertEqual(fdb.classify('Your information has been deleted. ' + ' '.join(letter.split())), 'done', place + ': ' + letter[:80])
+        # Through the whole path: the request stays open and an answer is ready, but nothing is sent.
+        request = self.sent_request('california')
+        result = fdb.read_reply(self.state, request['ref'], 'Your request has been processed and has been denied.')
+        self.assertEqual((result['kind'], request['state'], result['answer']['kind']), ('refused', 'answered', 'refused'))
+
     def test_a_long_letter_never_rides_in_a_link_that_mail_programs_cut_short(self):
         profile = {'name': 'Alexandria Montgomery-Fitzgerald', 'email': 'alexandria.montgomery@example.com', 'city': 'Sault Ste. Marie', 'region': 'Ontario', 'country': 'Canada'}
         broker = {'name': 'Example Data Broker Holdings International LLC', 'email': 'privacy@broker.example.com'}
