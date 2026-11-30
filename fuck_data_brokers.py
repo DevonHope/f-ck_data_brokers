@@ -833,8 +833,15 @@ NOT_DONE = (r'\b(?:is|was|were|(?:has|have) been|and|but) (?:denied|declined|rej
             r'|\byour (?:[\w-]+ ){1,3}(?:has|have|was|were) not (?:been )?(?:deleted|removed|erased)\b'
             r'|\b(?:no (?:personal )?(?:data|information|records?)|none of (?:your|the) (?:[\w-]+ ){0,2}[\w-]+|nothing) (?:about you )?(?:has been|have been|was|were) (?:deleted|removed|erased)\b')
 # What only might happen is not what happened: "if your request was denied, you may appeal". Unlike NOT_YET below, this
-# leaves "after review your request was denied" alone, because that did happen. The last part is our own letter's words.
-ONLY_IF = r'\b(?:if|unless|whether|where|any part)\b[^,.!?;]*|\bor the reason it is declined\b'
+# leaves "after review your request was denied" alone, because that did happen. A sentence that starts with a condition on
+# their side is set aside whole: "if we cannot verify you, we cannot process your request" refuses nothing yet. One that
+# starts with a condition on you keeps its second half, which may well be about you: "if you are not a California
+# resident, we cannot process your request". Anywhere else a condition runs to the next comma, "but" or "so". The last
+# part is our own letter's words. Line breaks are gone by now, so a greeting or the [reference] also starts a sentence.
+GREETING = r'\b(?:dear|hi|hello|hey|greetings|good (?:morning|afternoon|evening|day))\b(?: (?!(?:your?|we|our|this|the|it)\b)[^\s,!?;:]+){0,4}[,:]? '
+ONLY_IF = (r'(?:^|(?<=[.!?;:\]] )|' + GREETING + r')(?:(?:please )?(?:note|be (?:aware|advised))(?: that)?,? |however,? |also,? )?'
+           r'(?:if|where|should|in the event(?: that)?|in (?:some )?cases where) (?!you\b)[^.!?;]*'
+           r'|\b(?:if|unless|whether|any part|in the event|where(?! you\b))\b(?:(?! (?:but|so) )[^,.!?;])*|\bor the reason it is declined\b')
 
 # What a broker's reply usually means. Checked in this order; the first match wins.
 REPLY_RULES = [
@@ -875,7 +882,7 @@ NOT_YET = r'\b(?:once|when|after|until|as soon as|if)\b[^,.!?;]*'
 # "We will be in touch if we need any additional information" is not a request for more details,
 # and nor is "if you require further details ... please visit our privacy policy": that offers details and points to a page.
 IF_WE_NEED = r'\bif (?:we|they|our team) (?:need|require)s?\b[^,.!?;]*|\b(?:if you (?:need|require|want)|for) (?:any )?(?:additional|more|further) (?:information|details)\b[^.!?;]*?\b(?:see|visit|refer|consult|click|go to)\b'
-SET_ASIDE = {'done': NOT_YET, 'wants_details': IF_WE_NEED}
+SET_ASIDE = {'done': NOT_YET, 'wants_details': IF_WE_NEED, 'refused': ONLY_IF}
 
 
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.

@@ -696,7 +696,7 @@ class Case(unittest.TestCase):
                    'will receive an automated notification. We are closing this ticket at this time but if you have any additional '
                    'questions or concerns, please do not hesitate to contact us. Kind regards, Privacy Team\n'
                    'On Thu, 26 Nov 3:41 PM , Avery <avery@example.com> wrote: ' + ' '.join(request['body'].split()))
-        self.assertEqual(fdb.classify(closing), 'refused', 'read whole, the quote is what decides')
+        self.assertEqual(fdb.classify(closing), 'received', 'even read whole, "any part of this request is declined" refuses nothing')
         result = fdb.read_reply(self.state, '', 'Subject: Re: Request Updated - ' + request['subject'] + '\n\n' + closing)
         self.assertEqual((result['ref'], result['kind'], result['answer']), (request['ref'], 'received', None))
         self.assertEqual(request['state'], 'acknowledged')
@@ -753,6 +753,56 @@ class Case(unittest.TestCase):
         request = self.sent_request('california')
         result = fdb.read_reply(self.state, request['ref'], 'Your request has been processed and has been denied.')
         self.assertEqual((result['kind'], request['state'], result['answer']['kind']), ('refused', 'answered', 'refused'))
+
+    def test_what_might_be_refused_is_not_a_refusal(self):
+        got_it = 'We have received your request. '
+        # All of these were read as "refused", and a second one wrote a final notice to a broker that had refused nothing.
+        for what_if in ('If we are unable to verify your identity, we will contact you.',
+                        'We will contact you if we are unable to verify your identity.',
+                        'If we are unable to verify your identity, we cannot process your request.',
+                        'Please note that if we cannot verify your identity, we are unable to complete your request.',
+                        'However, if your identity cannot be verified, your request cannot be completed.',
+                        'If your request is denied, you may appeal.',
+                        'Where a request is denied, we will explain why.',
+                        'Should we be unable to verify your identity, we cannot process your request.',
+                        'In the event that we cannot verify your identity, we cannot process your request.',
+                        'We will contact you in the event we are unable to verify your identity.',
+                        'In cases where we are unable to verify your identity, we cannot process your request.',
+                        'We will let you know whether your request has been denied.'):
+            self.assertEqual(fdb.classify(got_it + what_if), 'received', what_if)
+            self.assertEqual(fdb.classify('Your information has been deleted. ' + what_if), 'done', what_if)
+            self.assertEqual(fdb.classify('Your request has been processed and denied. ' + what_if), 'refused', 'a real refusal beside it still counts: ' + what_if)
+        # Replies open with a greeting, or come straight after the subject line, and their line breaks are gone when they are read.
+        what_if = 'If we are unable to verify your identity, we cannot process your request.\n\nThank you for contacting us.'
+        for opening in ('Dear Requestor, ', 'Hello Avery\n\n', 'Hi Avery,\n\n', 'Dear Mr. Avery Exampleton:\n', 'Dear Sir or Madam,\n', 'Good morning Avery,\n\n', 'Greetings,\nPlease note that ',
+                        'Hello!\n', 'Re: Your privacy request [req-1a2b3c4d]\n', 'Subject: Re: Your request [req-1a2b3c4d]\n\nDear Requestor,\n\n'):
+            self.assertEqual(fdb.classify(opening + what_if), 'received', opening)
+        # A condition on you may well be met, and a refusal outside the condition is a refusal.
+        for refusal in ('We cannot process your request unless you live in California.',
+                        'If you are not a California resident, we are unable to process your request.',
+                        'If you do not respond within 10 days, we cannot process your request.',
+                        'Please let us know if you have questions, but your request has been denied.',
+                        'If you have questions, contact us. Your request has been denied.',
+                        'We do no business in the state where you live so the law does not apply.',
+                        'Hello, If you are not a California resident, we are unable to process your request.',
+                        'Dear Requestor, your request has been denied.',
+                        'Hello Avery, we have reviewed your request and it was denied. If you disagree, you may appeal.',
+                        'Hi Avery, let us know if you have questions, but your request has been denied.',
+                        'Hi Avery, let us know if you have questions but your request has been denied.',
+                        'Hello Avery we checked if the law covers you, and your request has been denied.',
+                        'Hello your request was denied, if the law changes we will tell you.',
+                        'In case number 4471, your request has been denied.',
+                        'Your request, where applicable, has been denied.',
+                        'We only act on requests where the law requires it so your request has been denied.',
+                        'Your request has been processed. After review it was denied. If you disagree, you may appeal.'):
+            self.assertEqual(fdb.classify(refusal), 'refused', refusal)
+        self.assertEqual(fdb.classify('Your data has been deleted. Requests where identity cannot be verified were denied.'), 'done')
+        # Two such acknowledgements in a row leave the request waiting, with nothing written to the broker.
+        request = self.sent_request('california')
+        for opening in (got_it, 'Dear Requestor,\n\n'):
+            result = fdb.read_reply(self.state, '', 'Subject: Re: ' + request['subject'] + '\n\n' + opening + what_if)
+            self.assertEqual((result['kind'], result['answer'], request['state']), ('received', None, 'acknowledged'))
+        self.assertEqual((self.state.get('mail', []), request['answers']), ([], []))
 
     def test_a_long_letter_never_rides_in_a_link_that_mail_programs_cut_short(self):
         profile = {'name': 'Alexandria Montgomery-Fitzgerald', 'email': 'alexandria.montgomery@example.com', 'city': 'Sault Ste. Marie', 'region': 'Ontario', 'country': 'Canada'}
